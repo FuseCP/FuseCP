@@ -34,6 +34,16 @@ namespace SolidCP.WebDav.Core.Config
             get { return _configSection.UserDomain.Value; }
         }
 
+        public string LdapUser
+        {
+            get { return _configSection.UserDomain.LdapUser; }
+        }
+
+        public string LdapPassword
+        {
+            get { return _configSection.UserDomain.LdapPassword; }
+        }
+
         public string WebdavRoot
         {
             get { return _configSection.WebdavRoot.Value; }
