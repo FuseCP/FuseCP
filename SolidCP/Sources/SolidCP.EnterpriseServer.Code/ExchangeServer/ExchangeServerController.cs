@@ -3856,11 +3856,26 @@ namespace SolidCP.EnterpriseServer
                     return -1;
 
                 var mailboxPlan = GetExchangeMailboxPlan(itemID, mailboxPlanId);
-                if (mailboxPlan != null)
+                if (mailboxPlan == null) return -1;
+
+                // Log Extension
+                LogExtension.SetItemName(mailboxPlan.MailboxPlan);
+                LogExtension.WriteObject(mailboxPlan);
+
+                if (mailboxPlan.Archiving)
                 {
-                    // Log Extension
-                    LogExtension.SetItemName(mailboxPlan.MailboxPlan);
-                    LogExtension.WriteObject(mailboxPlan);
+                    int exchangeServiceId = GetExchangeServiceID(org.PackageId);
+
+                    if (exchangeServiceId <= 0) return -1;
+                    ExchangeServer exchange = GetExchangeServer(exchangeServiceId, org.ServiceId);
+
+                    List<ExchangeMailboxPlanRetentionPolicyTag> tags = GetExchangeMailboxPlanRetentionPolicyTags(mailboxPlan.MailboxPlanId);
+
+                    if (tags != null && tags.Count > 0)
+                    {
+                        ResultObject res = exchange.RemoveRetentionPolicy(mailboxPlan.SCPUniqueName);
+                        if (!res.IsSuccess) return -1;
+                    }
                 }
 
                 DataProvider.DeleteExchangeMailboxPlan(mailboxPlanId);
@@ -5788,8 +5803,6 @@ namespace SolidCP.EnterpriseServer
                 if (EmailAddressExists(email, true))
                     return BusinessErrorCodes.ERROR_EXCHANGE_EMAIL_EXISTS;
 
-                string accountName = OrganizationController.BuildAccountNameEx(org, name);
-
                 int exchangeServiceId = GetExchangeServiceID(org.PackageId);
                 ExchangeServer exchange = GetExchangeServer(exchangeServiceId, org.ServiceId);
 
@@ -5801,11 +5814,10 @@ namespace SolidCP.EnterpriseServer
                     domain);
 
                 // Log Extension
-                account.LogPropertyIfChanged(a => a.MailEnabledPublicFolder, accountName);
+                account.LogPropertyIfChanged(a => a.MailEnabledPublicFolder, true);
                 account.LogPropertyIfChanged(a => a.PrimaryEmailAddress, email, false);
 
                 // update and save account
-                account.AccountName = accountName;
                 account.MailEnabledPublicFolder = true;
                 account.PrimaryEmailAddress = email;
                 UpdateAccount(account);

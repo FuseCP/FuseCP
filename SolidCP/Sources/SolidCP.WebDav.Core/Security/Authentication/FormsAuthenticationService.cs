@@ -1,5 +1,7 @@
 ﻿using System;
 using System.DirectoryServices.AccountManagement;
+using System.DirectoryServices.Protocols;
+using System.Net;
 using System.Threading;
 using System.Web;
 using System.Web.Script.Serialization;
@@ -27,7 +29,11 @@ namespace SolidCP.WebDav.Core.Security.Authentication
 
             try
             {
-                _principalContext = new PrincipalContext(ContextType.Domain, WebDavAppConfigManager.Instance.UserDomain);
+                var config = WebDavAppConfigManager.Instance;
+
+                _principalContext = string.IsNullOrEmpty(config.LdapUser)
+                    ? new PrincipalContext(ContextType.Domain, config.UserDomain)
+                    : new PrincipalContext(ContextType.Domain, config.UserDomain, config.LdapUser, _cryptography.Decrypt(config.LdapPassword));
             }
             catch (Exception ex)
             {
@@ -108,14 +114,51 @@ namespace SolidCP.WebDav.Core.Security.Authentication
 
             var user = UserPrincipal.FindByIdentity(_principalContext, IdentityType.UserPrincipalName, login);
 
-            if (user == null || _principalContext.ValidateCredentials(login, password) == false)
+            if (user == null)
             {
+                Log.WriteWarning("ValidateAuthenticationData: user with UPN '{0}' not found in AD (missing read permission on organization OU?)", login);
+                return false;
+            }
+
+            var config = WebDavAppConfigManager.Instance;
+
+            // ValidateCredentials passes no explicit domain, so it fails on non-domain-joined hosts (ldapUser set)
+            var isValid = string.IsNullOrEmpty(config.LdapUser)
+                ? _principalContext.ValidateCredentials(login, password)
+                : BindLdap(config.UserDomain, user.SamAccountName, password);
+
+            if (!isValid)
+            {
+                Log.WriteWarning("ValidateAuthenticationData: credentials rejected for '{0}' (sAMAccountName '{1}', enabled {2}, locked {3})",
+                    login, user.SamAccountName, user.Enabled, user.IsAccountLockedOut());
                 return false;
             }
 
             Log.WriteEnd("ValidateAuthenticationData");
 
             return true;
+        }
+
+        private static bool BindLdap(string domain, string samAccountName, string password)
+        {
+            const int LdapInvalidCredentials = 49;
+
+            using (var connection = new LdapConnection(domain))
+            {
+                connection.AuthType = AuthType.Negotiate;
+                connection.SessionOptions.Signing = true;
+                connection.SessionOptions.Sealing = true;
+
+                try
+                {
+                    connection.Bind(new NetworkCredential(samAccountName, password, domain));
+                    return true;
+                }
+                catch (LdapException ex) when (ex.ErrorCode == LdapInvalidCredentials)
+                {
+                    return false;
+                }
+            }
         }
     }
 }
