@@ -1080,9 +1080,11 @@ namespace FuseCP.Providers.DNS
 		{
 			zoneName = RemoveTrailingDot(zoneName);
 			string name = DnsCmd.GetRelativeName(zoneName, record.RecordName);
+
 			if (delete)
 			{
 				string owner = name == "@" ? zoneName : name + "." + zoneName;
+
 				if (!HasTxtRecord(zoneName, owner, record.RecordData))
 				{
 					throw new InvalidOperationException("The original TXT record was not found. Refresh the zone and try again.");
@@ -1090,6 +1092,7 @@ namespace FuseCP.Providers.DNS
 			}
 
 			DnsCmd.UpdateTxtRecord(zoneName, name, record.RecordData, delete);
+
 			if (!bulkRecords)
 			{
 				UpdateSoaRecord(zoneName);
@@ -1105,6 +1108,7 @@ namespace FuseCP.Providers.DNS
 			{
 				using var record = result;
 				string actual = (string)record.Properties["RecordData"].Value;
+
 				if (string.Equals(actual, "\"" + text + "\"", StringComparison.Ordinal))
 				{
 					return true;
