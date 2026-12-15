@@ -1116,21 +1116,19 @@ namespace FuseCP.Providers.DNS
 
 			using (ManagementObjectCollection objRRs = wmi.ExecuteQuery(query))
 			{
-				foreach (ManagementObject objRR in objRRs)
+				foreach (ManagementObject result in objRRs)
 				{
-					using (objRR)
+					using var record = result;
+					if (owner != null)
 					{
-						if (owner != null)
-						{
-							if (!String.Equals((string)objRR.Properties["OwnerName"].Value, owner, StringComparison.OrdinalIgnoreCase))
-								continue;
+						if (!String.Equals((string)record.Properties["OwnerName"].Value, owner, StringComparison.OrdinalIgnoreCase))
+							continue;
 
-							if (!String.Equals((string)objRR.Properties["RecordData"].Value, "\"" + text + "\"", StringComparison.Ordinal))
-								continue;
-						}
-
-						objRR.Delete();
+						if (!String.Equals((string)record.Properties["RecordData"].Value, "\"" + text + "\"", StringComparison.Ordinal))
+							continue;
 					}
+
+					record.Delete();
 				}
 			}
 
