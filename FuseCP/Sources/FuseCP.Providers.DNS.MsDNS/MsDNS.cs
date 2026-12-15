@@ -560,14 +560,12 @@ namespace FuseCP.Providers.DNS
 					DeleteARecord(zoneName, record.RecordName, record.RecordData);
 				else if (record.RecordType == DnsRecordType.AAAA)
 					DeleteAAAARecord(zoneName, record.RecordName, record.RecordData);
-				else if (record.RecordType == DnsRecordType.CNAME)
-                    DeleteCNameRecord(zoneName, record.RecordName, record.RecordData);
+				else if (record.RecordType is DnsRecordType.CNAME or DnsRecordType.TXT)
+					DeleteRecordByOwner(zoneName, record.RecordName, record.RecordData, record.RecordType);
                 else if (record.RecordType == DnsRecordType.MX)
                     DeleteMXRecord(zoneName, record.RecordName, record.RecordData);
                 else if (record.RecordType == DnsRecordType.NS)
                     DeleteNsRecord(zoneName, record.RecordName, record.RecordData);
-                else if (record.RecordType == DnsRecordType.TXT)
-                    DeleteTxtRecord(zoneName, record.RecordName, record.RecordData);
                 else if (record.RecordType == DnsRecordType.PTR)
                     DeletePTRRecord(zoneName, record.RecordName, record.RecordData);
                 else if (record.RecordType == DnsRecordType.SRV)
@@ -902,17 +900,6 @@ namespace FuseCP.Providers.DNS
 			if (bulkRecords) return;
 			UpdateSoaRecord(zoneName);
 		}
-
-		/// <summary>
-		/// Supports managed resources disposal
-		/// </summary>
-		/// <param name="zoneName"></param>
-		/// <param name="alias"></param>
-		/// <param name="targetHost"></param>
-		private void DeleteCNameRecord(string zoneName, string alias, string targetHost)
-		{
-			DeleteRecordByOwner(zoneName, alias, targetHost, DnsRecordType.CNAME);
-		}
 		#endregion
 
 		#region MX Record
@@ -1070,17 +1057,6 @@ namespace FuseCP.Providers.DNS
 			// update SOA record
 			if (bulkRecords) return;
 			UpdateSoaRecord(zoneName);
-		}
-
-		/// <summary>
-		/// Supports managed resources disposal
-		/// </summary>
-		/// <param name="zoneName"></param>
-		/// <param name="host"></param>
-		/// <param name="text"></param>
-		private void DeleteTxtRecord(string zoneName, string host, string text)
-		{
-			DeleteRecordByOwner(zoneName, host, text, DnsRecordType.TXT);
 		}
 		#endregion
 
