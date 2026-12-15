@@ -132,13 +132,14 @@ namespace FuseCP.Providers.DNS
 
 			ManagementObjectCollection rrsAAAA = wmi.GetWmiObjects("MicrosoftDNS_AAAAType", "DomainName='{0}'", zoneName);
 
-			ManagementObjectCollection rrsCNAME = wmi.GetWmiObjects("MicrosoftDNS_CNAMEType", "DomainName='{0}'", zoneName);
+			// ContainerName includes CNAME and TXT records below child labels such as _domainkey.
+			ManagementObjectCollection rrsCNAME = wmi.GetWmiObjects("MicrosoftDNS_CNAMEType", "ContainerName='{0}'", zoneName);
 
 			ManagementObjectCollection rrsMX = wmi.GetWmiObjects("MicrosoftDNS_MXType", "DomainName='{0}'", zoneName);
 
 			ManagementObjectCollection rrsNS = wmi.GetWmiObjects("MicrosoftDNS_NSType", "DomainName='{0}'", zoneName);
 
-			ManagementObjectCollection rrsTXT = wmi.GetWmiObjects("MicrosoftDNS_TXTType", "DomainName='{0}'", zoneName);
+			ManagementObjectCollection rrsTXT = wmi.GetWmiObjects("MicrosoftDNS_TXTType", "ContainerName='{0}'", zoneName);
 
 			ManagementObjectCollection rrsSRV = wmi.GetWmiObjects("MicrosoftDNS_SRVType", "DomainName='{0}'", zoneName);
 
@@ -1094,19 +1095,46 @@ namespace FuseCP.Providers.DNS
 		/// <param name="text"></param>
 		private void DeleteTxtRecord(string zoneName, string host, string text)
 		{
-			string query = String.Format("SELECT * FROM MicrosoftDNS_TXTType " +
-				 "WHERE ContainerName = '{0}' AND OwnerName = '{1}'",
-				 zoneName, CorrectHostName(zoneName, host));
+			string query;
+			string owner = null;
+			if (host != null && host.EndsWith("_domainkey", StringComparison.OrdinalIgnoreCase))
+			{
+				// CorrectHostName treats dotted relative names as fully qualified.
+				if (text == null)
+					return;
 
-			if (text != null)
-				query += String.Format(" AND RecordData = '\"{0}\"'", System.Text.RegularExpressions.Regex.Replace(text, @"""|\\", ""));
+				owner = host + "." + zoneName;
+				query = String.Format("SELECT * FROM MicrosoftDNS_TXTType WHERE ContainerName = '{0}'", zoneName);
+			}
+			else
+			{
+				query = String.Format("SELECT * FROM MicrosoftDNS_TXTType " +
+					 "WHERE ContainerName = '{0}' AND OwnerName = '{1}'",
+					 zoneName, CorrectHostName(zoneName, host));
+
+				if (text != null)
+					query += String.Format(" AND RecordData = '\"{0}\"'", System.Text.RegularExpressions.Regex.Replace(text, @"""|\\", ""));
+			}
 
 			using (ManagementObjectCollection objRRs = wmi.ExecuteQuery(query))
 			{
-				foreach (ManagementObject objRR in objRRs) using (objRR)
+				foreach (ManagementObject objRR in objRRs)
+				{
+					using (objRR)
 					{
+						if (owner != null)
+						{
+							if (!String.Equals((string)objRR.Properties["OwnerName"].Value, owner, StringComparison.OrdinalIgnoreCase))
+								continue;
+
+							// GetZoneRecords strips only the outer quotes. Preserve internal TXT segment boundaries.
+							if (!String.Equals((string)objRR.Properties["RecordData"].Value, "\"" + text + "\"", StringComparison.Ordinal))
+								continue;
+						}
+
 						objRR.Delete();
 					}
+				}
 			}
 
 			// update SOA record
