@@ -502,6 +502,12 @@ namespace FuseCP.Providers.DNS
 
 		public virtual void AddZoneRecord(string zoneName, DnsRecord record)
 		{
+			if (IsLongTxtRecord(record))
+			{
+				UpdateLongTxtRecord(zoneName, record, delete: false);
+				return;
+			}
+
 			try
 			{
 				if (record.RecordType == DnsRecordType.A)
@@ -554,6 +560,12 @@ namespace FuseCP.Providers.DNS
 
 		public virtual void DeleteZoneRecord(string zoneName, DnsRecord record)
 		{
+			if (IsLongTxtRecord(record))
+			{
+				UpdateLongTxtRecord(zoneName, record, delete: true);
+				return;
+			}
+
 			try
 			{
 				if (record.RecordType == DnsRecordType.A)
@@ -1061,6 +1073,51 @@ namespace FuseCP.Providers.DNS
 		#endregion
 
 		#region TXT Record
+		private static bool IsLongTxtRecord(DnsRecord record) =>
+			record.RecordType == DnsRecordType.TXT && record.RecordData is { Length: > 253 };
+
+		private void UpdateLongTxtRecord(string zoneName, DnsRecord record, bool delete)
+		{
+			zoneName = RemoveTrailingDot(zoneName);
+			string name = DnsCmd.GetRelativeName(zoneName, record.RecordName);
+
+			if (delete)
+			{
+				string owner = name == "@" ? zoneName : name + "." + zoneName;
+
+				if (!HasTxtRecord(zoneName, owner, record.RecordData))
+				{
+					throw new InvalidOperationException("The original TXT record was not found. Refresh the zone and try again.");
+				}
+			}
+
+			DnsCmd.UpdateTxtRecord(zoneName, name, record.RecordData, delete);
+
+			if (!bulkRecords)
+			{
+				UpdateSoaRecord(zoneName);
+			}
+		}
+
+		private bool HasTxtRecord(string zoneName, string owner, string text)
+		{
+			using var records = wmi.GetWmiObjects("MicrosoftDNS_TXTType",
+				"ContainerName='{0}' AND OwnerName='{1}'", zoneName, owner);
+
+			foreach (ManagementObject result in records)
+			{
+				using var record = result;
+				string actual = (string)record.Properties["RecordData"].Value;
+
+				if (string.Equals(actual, "\"" + text + "\"", StringComparison.Ordinal))
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
 		/// <summary>
 		/// Supports managed resources disposal
 		/// </summary>
