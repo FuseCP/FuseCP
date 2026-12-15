@@ -132,13 +132,13 @@ namespace FuseCP.Providers.DNS
 
 			ManagementObjectCollection rrsAAAA = wmi.GetWmiObjects("MicrosoftDNS_AAAAType", "DomainName='{0}'", zoneName);
 
-			ManagementObjectCollection rrsCNAME = wmi.GetWmiObjects("MicrosoftDNS_CNAMEType", "DomainName='{0}'", zoneName);
+			ManagementObjectCollection rrsCNAME = wmi.GetWmiObjects("MicrosoftDNS_CNAMEType", "ContainerName='{0}'", zoneName);
 
 			ManagementObjectCollection rrsMX = wmi.GetWmiObjects("MicrosoftDNS_MXType", "DomainName='{0}'", zoneName);
 
 			ManagementObjectCollection rrsNS = wmi.GetWmiObjects("MicrosoftDNS_NSType", "DomainName='{0}'", zoneName);
 
-			ManagementObjectCollection rrsTXT = wmi.GetWmiObjects("MicrosoftDNS_TXTType", "DomainName='{0}'", zoneName);
+			ManagementObjectCollection rrsTXT = wmi.GetWmiObjects("MicrosoftDNS_TXTType", "ContainerName='{0}'", zoneName);
 
 			ManagementObjectCollection rrsSRV = wmi.GetWmiObjects("MicrosoftDNS_SRVType", "DomainName='{0}'", zoneName);
 
@@ -560,14 +560,12 @@ namespace FuseCP.Providers.DNS
 					DeleteARecord(zoneName, record.RecordName, record.RecordData);
 				else if (record.RecordType == DnsRecordType.AAAA)
 					DeleteAAAARecord(zoneName, record.RecordName, record.RecordData);
-				else if (record.RecordType == DnsRecordType.CNAME)
-                    DeleteCNameRecord(zoneName, record.RecordName, record.RecordData);
+				else if (record.RecordType is DnsRecordType.CNAME or DnsRecordType.TXT)
+					DeleteRecordByOwner(zoneName, record.RecordName, record.RecordData, record.RecordType);
                 else if (record.RecordType == DnsRecordType.MX)
                     DeleteMXRecord(zoneName, record.RecordName, record.RecordData);
                 else if (record.RecordType == DnsRecordType.NS)
                     DeleteNsRecord(zoneName, record.RecordName, record.RecordData);
-                else if (record.RecordType == DnsRecordType.TXT)
-                    DeleteTxtRecord(zoneName, record.RecordName, record.RecordData);
                 else if (record.RecordType == DnsRecordType.PTR)
                     DeletePTRRecord(zoneName, record.RecordName, record.RecordData);
                 else if (record.RecordType == DnsRecordType.SRV)
@@ -891,7 +889,7 @@ namespace FuseCP.Providers.DNS
 				clsRR.InvokeMethod("CreateInstanceFromPropertyData", new object[] {
 					GetDnsServerName(),
 					zoneName,
-					CorrectHostName(zoneName, alias),
+					GetRecordOwner(zoneName, alias),
 					1,
 					MinimumTTL,
 					targetHost
@@ -900,31 +898,6 @@ namespace FuseCP.Providers.DNS
 
 			// update SOA record
 			if (bulkRecords) return;
-			UpdateSoaRecord(zoneName);
-		}
-
-		/// <summary>
-		/// Supports managed resources disposal
-		/// </summary>
-		/// <param name="zoneName"></param>
-		/// <param name="alias"></param>
-		/// <param name="targetHost"></param>
-		private void DeleteCNameRecord(string zoneName, string alias, string targetHost)
-		{
-			string query = String.Format("SELECT * FROM MicrosoftDNS_CNAMEType " +
-				 "WHERE ContainerName = '{0}' AND OwnerName = '{1}'",
-				 zoneName, CorrectHostName(zoneName, alias));
-
-			if (targetHost != null)
-				query += String.Format(" AND RecordData='{0}.'", targetHost);
-
-			using (ManagementObjectCollection objRRs = wmi.ExecuteQuery(query))
-			{
-				foreach (ManagementObject objRR in objRRs) using (objRR)
-						objRR.Delete();
-			}
-
-			// update SOA record
 			UpdateSoaRecord(zoneName);
 		}
 		#endregion
@@ -1074,7 +1047,7 @@ namespace FuseCP.Providers.DNS
 				clsRR.InvokeMethod("CreateInstanceFromPropertyData", new object[] {
 					GetDnsServerName(),
 					zoneName,
-					CorrectHostName(zoneName, host),
+					GetRecordOwner(zoneName, host),
 					1,
 					MinimumTTL,
 					System.Text.RegularExpressions.Regex.Replace(text, @"""|\\", "")
@@ -1083,33 +1056,6 @@ namespace FuseCP.Providers.DNS
 
 			// update SOA record
 			if (bulkRecords) return;
-			UpdateSoaRecord(zoneName);
-		}
-
-		/// <summary>
-		/// Supports managed resources disposal
-		/// </summary>
-		/// <param name="zoneName"></param>
-		/// <param name="host"></param>
-		/// <param name="text"></param>
-		private void DeleteTxtRecord(string zoneName, string host, string text)
-		{
-			string query = String.Format("SELECT * FROM MicrosoftDNS_TXTType " +
-				 "WHERE ContainerName = '{0}' AND OwnerName = '{1}'",
-				 zoneName, CorrectHostName(zoneName, host));
-
-			if (text != null)
-				query += String.Format(" AND RecordData = '\"{0}\"'", System.Text.RegularExpressions.Regex.Replace(text, @"""|\\", ""));
-
-			using (ManagementObjectCollection objRRs = wmi.ExecuteQuery(query))
-			{
-				foreach (ManagementObject objRR in objRRs) using (objRR)
-					{
-						objRR.Delete();
-					}
-			}
-
-			// update SOA record
 			UpdateSoaRecord(zoneName);
 		}
 		#endregion
@@ -1247,11 +1193,62 @@ namespace FuseCP.Providers.DNS
         /// <returns></returns>
         private string GetDnsServerName()
         {
-            using (ManagementObject objServer = wmi.GetObject("MicrosoftDNS_Server.Name=\".\""))
-            {
-                return (string)objServer.Properties["Name"].Value;
-            }
+	        using ManagementObject objServer = wmi.GetObject("MicrosoftDNS_Server.Name=\".\"");
+	        return (string)objServer.Properties["Name"].Value;
         }
+
+		private string GetRecordOwner(string zoneName, string host)
+		{
+			zoneName = RemoveTrailingDot(zoneName);
+			if (string.IsNullOrEmpty(host) || host == "@")
+			{
+				return zoneName;
+			}
+
+			if (host.EndsWith('.'))
+			{
+				return RemoveTrailingDot(host);
+			}
+
+			if (string.Equals(host, zoneName, StringComparison.OrdinalIgnoreCase) ||
+			    host.EndsWith("." + zoneName, StringComparison.OrdinalIgnoreCase))
+			{
+				return host;
+			}
+
+			return host + "." + zoneName;
+		}
+
+		private void DeleteRecordByOwner(string zoneName, string host, string data, DnsRecordType type)
+		{
+			if (data == null)
+				return;
+
+			string owner = GetRecordOwner(zoneName, host);
+			bool isTxt = type == DnsRecordType.TXT;
+			string recordClass = isTxt ? "MicrosoftDNS_TXTType" : "MicrosoftDNS_CNAMEType";
+			string expected = isTxt ? "\"" + data + "\"" : RemoveTrailingDot(data);
+			var comparison = isTxt ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+
+			using (var records = wmi.GetWmiObjects(recordClass, "ContainerName='{0}' AND OwnerName='{1}'",
+				EscapeWqlValue(RemoveTrailingDot(zoneName)), EscapeWqlValue(owner)))
+			{
+				foreach (ManagementObject result in records)
+				{
+					using var record = result;
+					string actual = (string)record.Properties["RecordData"].Value;
+
+					if (actual != null && string.Equals(isTxt ? actual : RemoveTrailingDot(actual), expected, comparison))
+					{
+						record.Delete();
+					}
+				}
+			}
+
+			UpdateSoaRecord(zoneName);
+		}
+
+		private static string EscapeWqlValue(string value) => value.Replace("\\", @"\\").Replace("'", "\\'");
 
 		/// <summary>
 		/// Supports managed resources disposal
