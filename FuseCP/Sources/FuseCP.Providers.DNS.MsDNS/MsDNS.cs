@@ -132,7 +132,6 @@ namespace FuseCP.Providers.DNS
 
 			ManagementObjectCollection rrsAAAA = wmi.GetWmiObjects("MicrosoftDNS_AAAAType", "DomainName='{0}'", zoneName);
 
-			// ContainerName includes CNAME and TXT records below child labels such as _domainkey.
 			ManagementObjectCollection rrsCNAME = wmi.GetWmiObjects("MicrosoftDNS_CNAMEType", "ContainerName='{0}'", zoneName);
 
 			ManagementObjectCollection rrsMX = wmi.GetWmiObjects("MicrosoftDNS_MXType", "DomainName='{0}'", zoneName);
@@ -1099,7 +1098,6 @@ namespace FuseCP.Providers.DNS
 			string owner = null;
 			if (host != null && host.EndsWith("_domainkey", StringComparison.OrdinalIgnoreCase))
 			{
-				// CorrectHostName treats dotted relative names as fully qualified.
 				if (text == null)
 					return;
 
@@ -1127,7 +1125,6 @@ namespace FuseCP.Providers.DNS
 							if (!String.Equals((string)objRR.Properties["OwnerName"].Value, owner, StringComparison.OrdinalIgnoreCase))
 								continue;
 
-							// GetZoneRecords strips only the outer quotes. Preserve internal TXT segment boundaries.
 							if (!String.Equals((string)objRR.Properties["RecordData"].Value, "\"" + text + "\"", StringComparison.Ordinal))
 								continue;
 						}
