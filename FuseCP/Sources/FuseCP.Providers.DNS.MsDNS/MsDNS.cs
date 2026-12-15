@@ -1193,31 +1193,30 @@ namespace FuseCP.Providers.DNS
         /// <returns></returns>
         private string GetDnsServerName()
         {
-            using (ManagementObject objServer = wmi.GetObject("MicrosoftDNS_Server.Name=\".\""))
-            {
-                return (string)objServer.Properties["Name"].Value;
-            }
+	        using ManagementObject objServer = wmi.GetObject("MicrosoftDNS_Server.Name=\".\"");
+	        return (string)objServer.Properties["Name"].Value;
         }
 
 		private string GetRecordOwner(string zoneName, string host)
 		{
 			zoneName = RemoveTrailingDot(zoneName);
-			if (String.IsNullOrEmpty(host) || host == "@")
+			if (string.IsNullOrEmpty(host) || host == "@")
+			{
 				return zoneName;
+			}
 
-			if (host.EndsWith(".", StringComparison.Ordinal))
+			if (host.EndsWith('.'))
+			{
 				return RemoveTrailingDot(host);
+			}
 
-			if (String.Equals(host, zoneName, StringComparison.OrdinalIgnoreCase) ||
-				host.EndsWith("." + zoneName, StringComparison.OrdinalIgnoreCase))
+			if (string.Equals(host, zoneName, StringComparison.OrdinalIgnoreCase) ||
+			    host.EndsWith("." + zoneName, StringComparison.OrdinalIgnoreCase))
+			{
 				return host;
+			}
 
 			return host + "." + zoneName;
-		}
-
-		private static string EscapeWqlValue(string value)
-		{
-			return value.Replace("\\", "\\\\").Replace("'", "\\'");
 		}
 
 		private void DeleteRecordByOwner(string zoneName, string host, string data, DnsRecordType type)
@@ -1230,6 +1229,7 @@ namespace FuseCP.Providers.DNS
 			string recordClass = isTxt ? "MicrosoftDNS_TXTType" : "MicrosoftDNS_CNAMEType";
 			string expected = isTxt ? "\"" + data + "\"" : RemoveTrailingDot(data);
 			var comparison = isTxt ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+
 			using (var records = wmi.GetWmiObjects(recordClass, "ContainerName='{0}' AND OwnerName='{1}'",
 				EscapeWqlValue(RemoveTrailingDot(zoneName)), EscapeWqlValue(owner)))
 			{
@@ -1237,13 +1237,18 @@ namespace FuseCP.Providers.DNS
 				{
 					using var record = result;
 					string actual = (string)record.Properties["RecordData"].Value;
-					if (actual != null && String.Equals(isTxt ? actual : RemoveTrailingDot(actual), expected, comparison))
+
+					if (actual != null && string.Equals(isTxt ? actual : RemoveTrailingDot(actual), expected, comparison))
+					{
 						record.Delete();
+					}
 				}
 			}
 
 			UpdateSoaRecord(zoneName);
 		}
+
+		private static string EscapeWqlValue(string value) => value.Replace("\\", @"\\").Replace("'", "\\'");
 
 		/// <summary>
 		/// Supports managed resources disposal
